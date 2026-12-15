@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#172b3a">
+<title>Nóri – személyes asszisztens</title>
+<style>
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font-family: Arial, sans-serif;
+  background: #edf2f5;
+  color: #263746;
+}
+header {
+  background: #172b3a;
+  color: white;
+  padding: 22px;
+  text-align: center;
+}
+header h1 { margin: 0; font-size: 28px; }
+header p { margin: 7px 0 0; color: #c9d8e2; }
+main {
+  max-width: 650px;
+  margin: 25px auto;
+  padding: 18px;
+}
+.welcome {
+  background: white;
+  border-radius: 18px;
+  padding: 25px;
+  box-shadow: 0 3px 15px #00000012;
+}
+.avatar {
+  font-size: 48px;
+  text-align: center;
+}
+h2 { text-align: center; }
+.message {
+  background: #e5eef4;
+  padding: 16px;
+  border-radius: 14px;
+  line-height: 1.5;
+}
+.input-area {
+  display: flex;
+  gap: 8px;
+  margin-top: 20px;
+}
+input {
+  flex: 1;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid #ccd6dd;
+  border-radius: 12px;
+  font-size: 16px;
+}
+button {
+  background: #234b65;
+  color: white;
+  border: 0;
+  border-radius: 12px;
+  padding: 13px 18px;
+  font-size: 16px;
+}
+footer {
+  text-align: center;
+  color: #758592;
+  font-size: 13px;
+  margin-top: 25px;
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>💙 Nóri</h1>
+  <p>A személyes magyar asszisztensed</p>
+</header>
+<main>
+  <section class="welcome">
+    <div class="avatar">🌷</div>
+    <h2>Szia! Örülök, hogy itt vagy!</h2>
+    <div class="message">
+      Szia! Nóri vagyok. 😊
+      <br><br>
+      Egyelőre az első közös otthonom készül.
+      Hamarosan beszélgethetünk, hanggal is,
+      és kialakítjuk a saját emlékezetemet.
+      <br><br>
+      Addig is: örülök, hogy elkezdtük!
+      ❤️💙
+    </div>
+    <div class="input-area">
+      <input type="text" placeholder="Hamarosan beszélgethetünk...">
+      <button type="button" disabled>➤</button>
+    </div>
+  </section>
+  <footer>
+    Nóri – személyes projekt
+  </footer>
+</main>
+</body>
+</html>
