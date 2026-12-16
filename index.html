@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="hu">
 <head>
@@ -5,49 +6,87 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" content="#172b3a">
 <title>Nóri – személyes asszisztens</title>
+
 <style>
 * { box-sizing: border-box; }
+
 body {
   margin: 0;
   font-family: Arial, sans-serif;
   background: #edf2f5;
   color: #263746;
 }
+
 header {
   background: #172b3a;
   color: white;
   padding: 22px;
   text-align: center;
 }
+
 header h1 { margin: 0; font-size: 28px; }
 header p { margin: 7px 0 0; color: #c9d8e2; }
+
 main {
   max-width: 650px;
   margin: 25px auto;
   padding: 18px;
 }
+
 .welcome {
   background: white;
   border-radius: 18px;
   padding: 25px;
   box-shadow: 0 3px 15px #00000012;
 }
+
 .avatar {
   font-size: 48px;
   text-align: center;
 }
+
 h2 { text-align: center; }
+
 .message {
   background: #e5eef4;
   padding: 16px;
   border-radius: 14px;
   line-height: 1.5;
 }
+
+#chat {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 18px;
+}
+
+.chat-message {
+  padding: 13px 15px;
+  border-radius: 14px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.user-message {
+  background: #dceaf3;
+  align-self: flex-end;
+  max-width: 90%;
+}
+
+.nori-message {
+  background: #e5eef4;
+  align-self: flex-start;
+  max-width: 95%;
+}
+
 .input-area {
   display: flex;
   gap: 8px;
   margin-top: 20px;
 }
+
 input {
   flex: 1;
   min-width: 0;
@@ -56,6 +95,7 @@ input {
   border-radius: 12px;
   font-size: 16px;
 }
+
 button {
   background: #234b65;
   color: white;
@@ -63,7 +103,21 @@ button {
   border-radius: 12px;
   padding: 13px 18px;
   font-size: 16px;
+  cursor: pointer;
 }
+
+button:disabled {
+  opacity: .5;
+  cursor: not-allowed;
+}
+
+#status {
+  color: #758592;
+  font-size: 13px;
+  margin-top: 10px;
+  min-height: 18px;
+}
+
 footer {
   text-align: center;
   color: #758592;
@@ -72,33 +126,117 @@ footer {
 }
 </style>
 </head>
+
 <body>
+
 <header>
   <h1>💙 Nóri</h1>
   <p>A személyes magyar asszisztensed</p>
 </header>
+
 <main>
   <section class="welcome">
+
     <div class="avatar">🌷</div>
+
     <h2>Szia! Örülök, hogy itt vagy!</h2>
+
     <div class="message">
       Szia! Nóri vagyok. 😊
-      <br><br>
-      Egyelőre az első közös otthonom készül.
-      Hamarosan beszélgethetünk, hanggal is,
-      és kialakítjuk a saját emlékezetemet.
-      <br><br>
-      Addig is: örülök, hogy elkezdtük!
-      ❤️💙
+
+      Most már beszélgethetünk!
+      Írj nyugodtan, figyelek. ❤️💙
     </div>
-    <div class="input-area">
-      <input type="text" placeholder="Hamarosan beszélgethetünk...">
-      <button type="button" disabled>➤</button>
-    </div>
+
+    <div id="chat"></div>
+
+    <form class="input-area" id="chatForm">
+      <input
+        id="messageInput"
+        type="text"
+        placeholder="Írj Nórinak..."
+        autocomplete="off"
+        required
+      >
+      <button id="sendButton" type="submit">➤</button>
+    </form>
+
+    <div id="status"></div>
+
   </section>
+
   <footer>
     Nóri – személyes projekt
   </footer>
 </main>
+
+<script>
+const form = document.getElementById("chatForm");
+const input = document.getElementById("messageInput");
+const button = document.getElementById("sendButton");
+const chat = document.getElementById("chat");
+const statusText = document.getElementById("status");
+
+function addMessage(text, type) {
+  const item = document.createElement("div");
+  item.className = "chat-message " + type;
+  item.textContent = text;
+  chat.appendChild(item);
+  item.scrollIntoView({
+    behavior: "smooth",
+    block: "nearest"
+  });
+  return item;
+}
+
+form.addEventListener("submit", async function(event) {
+  event.preventDefault();
+
+  const message = input.value.trim();
+  if (!message) return;
+
+  addMessage(message, "user-message");
+
+  input.value = "";
+  input.disabled = true;
+  button.disabled = true;
+  statusText.textContent = "Nóri gondolkodik...";
+
+  try {
+    const response = await fetch("/api/chat", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({ message })
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.error || "Hiba történt.");
+    }
+
+    if (!data.reply) {
+      throw new Error("Nem érkezett válasz.");
+    }
+
+    addMessage(data.reply, "nori-message");
+    statusText.textContent = "";
+
+  } catch (error) {
+    addMessage(
+      "Most nem sikerült válaszolnom: " + error.message,
+      "nori-message"
+    );
+    statusText.textContent = "Próbáld meg újra!";
+  } finally {
+    input.disabled = false;
+    button.disabled = false;
+    input.focus();
+  }
+});
+</script>
+
 </body>
 </html>
