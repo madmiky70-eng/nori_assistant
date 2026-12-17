@@ -1,6 +1,16 @@
 import { neon } from "@neondatabase/serverless";
+import { isAuthenticated } from "./auth.js";
 
 export default async function handler(req, res) {
+  res.setHeader("Cache-Control", "no-store");
+
+  // BEJELENTKEZÉS ELLENŐRZÉSE
+  if (!isAuthenticated(req)) {
+    return res.status(401).json({
+      error: "A memóriafunkció használatához be kell jelentkezni."
+    });
+  }
+
   const databaseUrl = process.env.DATABASE_URL;
 
   if (!databaseUrl) {
@@ -15,7 +25,8 @@ export default async function handler(req, res) {
     // MEMÓRIÁK LISTÁZÁSA
     if (req.method === "GET") {
       const memories = await sql`
-        SELECT id, category, content, importance, created_at, updated_at
+        SELECT id, category, content, importance,
+               created_at, updated_at
         FROM nori_memories
         ORDER BY importance DESC, updated_at DESC
       `;
@@ -27,7 +38,11 @@ export default async function handler(req, res) {
     if (req.method === "PUT") {
       const { id, category, content, importance } = req.body || {};
 
-      if (!id || !content || !content.trim()) {
+      if (
+        !id ||
+        typeof content !== "string" ||
+        !content.trim()
+      ) {
         return res.status(400).json({
           error: "Hiányzó memóriaazonosító vagy tartalom."
         });
@@ -37,11 +52,15 @@ export default async function handler(req, res) {
         UPDATE nori_memories
         SET
           category = ${String(category || "general").slice(0, 50)},
-          content = ${String(content).trim().slice(0, 1000)},
-          importance = ${Math.max(1, Math.min(5, Math.floor(Number(importance) || 3)))},
+          content = ${content.trim().slice(0, 1000)},
+          importance = ${Math.max(
+            1,
+            Math.min(5, Math.floor(Number(importance) || 3))
+          )},
           updated_at = NOW()
         WHERE id = ${id}
-        RETURNING id, category, content, importance, created_at, updated_at
+        RETURNING id, category, content, importance,
+                  created_at, updated_at
       `;
 
       if (!result.length) {
