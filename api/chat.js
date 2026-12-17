@@ -2,8 +2,38 @@
 import { neon } from "@neondatabase/serverless";
 import { randomUUID } from "node:crypto";
 
-export default async function handler(req, res) {
+const MODEL = "gpt-6-luna";
 
+async function callOpenAI(apiKey, body) {
+  const response = await fetch(
+    "https://api.openai.com/v1/responses",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`
+      },
+      body: JSON.stringify(body)
+    }
+  );
+
+  const data = await response.json();
+
+  if (!response.ok) {
+    throw new Error(
+      data.error?.message || "OpenAI API hiba."
+    );
+  }
+
+  return data.output_text ||
+    (data.output || [])
+      .flatMap(item => item.content || [])
+      .filter(item => item.type === "output_text")
+      .map(item => item.text)
+      .join("\n");
+}
+
+export default async function handler(req, res) {
   const databaseUrl = process.env.DATABASE_URL;
 
   // BESZÉLGETÉSI ELŐZMÉNYEK BETÖLTÉSE
@@ -88,6 +118,7 @@ export default async function handler(req, res) {
 
     const sql = neon(databaseUrl);
 
+    // KORÁBBI BESZÉLGETÉSEK
     const previousMessages = await sql`
       SELECT role, content
       FROM nori_messages
@@ -106,17 +137,22 @@ export default async function handler(req, res) {
       content: message
     });
 
-    const response = await fetch(
-      "https://api.openai.com/v1/responses",
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${apiKey}`
-        },
-        body: JSON.stringify({
-          model: "gpt-6-luna",
-          instructions: `
+    // HOSSZÚ TÁVÚ EMLÉKEK BETÖLTÉSE
+    const memories = await sql`
+      SELECT category, content, importance
+      FROM nori_memories
+      ORDER BY importance DESC, updated_at DESC
+      LIMIT 30
+    `;
+
+    const memoryText = memories.length
+      ? memories.map(item =>
+          `- [${item.category}] ${item.content}`
+        ).join("\n")
+      : "Jelenleg még nincsenek elmentett emlékek.";
+
+    // NÓRI VÁLASZA
+    const instructions = `
 Te Nóra vagy, akit Nórinak is hívnak.
 
 Egy személyes, női AI-asszisztens vagy.
@@ -134,41 +170,30 @@ SZEMÉLYISÉGED:
 BESZÉLGETÉSI STÍLUS:
 - Természetesen, emberi hangvételben kommunikálsz.
 - Nem írsz feleslegesen hosszú válaszokat.
-- Figyelembe veszed a korábbi üzeneteket, ha azok rendelkezésedre állnak.
+- Figyelembe veszed a korábbi üzeneteket.
 - Nem teszel fel minden válasz végén újabb kérdést.
 - Magyarul válaszolsz, hacsak más nyelvet nem kérnek.
 
+HOSSZÚ TÁVÚ MEMÓRIA:
+Az alábbi információk korábban elmentett emlékek.
+Vedd figyelembe őket, ha kapcsolódnak a beszélgetéshez.
+Ne állítsd, hogy emlékszel valamire, ha az nincs itt
+vagy a beszélgetési előzményekben.
+
+ELMENTETT EMLÉKEK:
+${memoryText}
+
 FONTOS:
-- Nem állítod, hogy rendelkezel olyan emlékekkel,
-  amelyek valójában nincsenek megadva.
-- Nem találsz ki személyes információkat.
-- Ha valamit nem tudsz, őszintén elmondod.
+- Ne találj ki személyes információkat.
+- Ha valamit nem tudsz, őszintén mondd el.
+- A kényes személyes adatokat kezeld különös óvatossággal.
+`;
 
-A célod egy hosszú távon fejlődő, megbízható
-személyes társ és asszisztens kialakítása.
-          `,
-          input: history
-        })
-      }
-    );
-
-    const data = await response.json();
-
-    if (!response.ok) {
-      return res.status(response.status).json({
-        error:
-          data.error?.message ||
-          "Hiba történt az AI-válasz elkészítésekor."
-      });
-    }
-
-    const reply =
-      data.output_text ||
-      (data.output || [])
-        .flatMap(item => item.content || [])
-        .filter(item => item.type === "output_text")
-        .map(item => item.text)
-        .join("\n");
+    const reply = await callOpenAI(apiKey, {
+      model: MODEL,
+      instructions,
+      input: history
+    });
 
     if (!reply) {
       return res.status(500).json({
@@ -176,6 +201,7 @@ személyes társ és asszisztens kialakítása.
       });
     }
 
+    // BESZÉLGETÉS MENTÉSE
     await sql`
       INSERT INTO nori_messages
         (conversation_id, role, content)
@@ -183,6 +209,105 @@ személyes társ és asszisztens kialakítása.
         (${currentConversationId}, 'user', ${message}),
         (${currentConversationId}, 'assistant', ${reply})
     `;
+
+    // FONTOS, TARTÓS EMLÉKEK FELISMERÉSE
+    try {
+      const memoryResult = await callOpenAI(apiKey, {
+        model: MODEL,
+        instructions: `
+Feladatod a beszélgetésből tartósan hasznos,
+nem érzékeny személyes emlékek felismerése.
+
+Csak olyan információt válassz ki, amely későbbi
+beszélgetésekben is hasznos lehet.
+
+Ne ments:
+- jelszót, API-kulcsot vagy hozzáférési adatot;
+- banki vagy azonosító adatot;
+- egészségügyi, vallási, politikai vagy más
+  különösen érzékeny személyes információt;
+- más személy bizalmas adatait;
+- egyszeri, jelentéktelen vagy bizonytalan részletet.
+
+Ne találj ki semmit.
+Ha nincs mentésre érdemes információ, adj üres listát.
+
+Kizárólag érvényes JSON-t adj vissza,
+más szöveg és Markdown nélkül, ebben a formában:
+
+{
+  "memories": [
+    {
+      "category": "general",
+      "content": "A tartósan hasznos információ.",
+      "importance": 3
+    }
+  ]
+}
+
+Legfeljebb 5 emléket adj vissza.
+Az importance értéke 1 és 5 közötti egész szám legyen.
+A category rövid kategórianév legyen.
+`,
+        input: JSON.stringify({
+          user_message: message,
+          assistant_reply: reply
+        })
+      });
+
+      // A JSON VÁLASZ FELDOLGOZÁSA
+      const cleaned = memoryResult
+        .replace(/^```json\s*/i, "")
+        .replace(/^```\s*/i, "")
+        .replace(/\s*```$/, "")
+        .trim();
+
+      const parsed = JSON.parse(cleaned);
+      const newMemories = Array.isArray(parsed.memories)
+        ? parsed.memories.slice(0, 5)
+        : [];
+
+      // EMLÉKEK MENTÉSE
+      for (const memory of newMemories) {
+        if (
+          !memory ||
+          typeof memory.content !== "string" ||
+          !memory.content.trim()
+        ) {
+          continue;
+        }
+
+        const category =
+          typeof memory.category === "string"
+            ? memory.category.slice(0, 50)
+            : "general";
+
+        const content = memory.content.trim().slice(0, 1000);
+
+        const importance = Math.max(
+          1,
+          Math.min(5, Number(memory.importance) || 3)
+        );
+
+        await sql`
+          INSERT INTO nori_memories
+            (category, content, importance)
+          SELECT
+            ${category},
+            ${content},
+            ${importance}
+          WHERE NOT EXISTS (
+            SELECT 1
+            FROM nori_memories
+            WHERE LOWER(content) = LOWER(${content})
+          )
+        `;
+      }
+
+    } catch (memoryError) {
+      // A memória hibája nem akadályozhatja a beszélgetést.
+      console.error("Memóriamentési hiba:", memoryError);
+    }
 
     return res.status(200).json({
       reply,
