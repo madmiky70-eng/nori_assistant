@@ -33,6 +33,36 @@ async function callOpenAI(apiKey, body) {
       .join("\n");
 }
 
+// ÉKEZETEK NÉLKÜLI SZÖVEG
+function normalizeText(value) {
+  return String(value || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+// ANNAK FELISMERÉSE, HA A FELHASZNÁLÓ
+// AZ ÖSSZES RÓLA ELMENTETT EMLÉKET KÉRI
+function asksForAllMemories(message) {
+  const text = normalizeText(message);
+
+  const patterns = [
+    /mit tudsz rolam/,
+    /milyen emlekeket orzol rolam/,
+    /milyen emlekeket tartasz eszben rolam/,
+    /sorold fel az emlekeimet/,
+    /sorold fel.*emlek/,
+    /miket tudsz rolam/,
+    /mit jegyeztel meg rolam/,
+    /mire emlekszel velem kapcsolatban/,
+    /milyen informaciokat orzol rolam/
+  ];
+
+  return patterns.some(pattern => pattern.test(text));
+}
+
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
 
@@ -146,45 +176,60 @@ export default async function handler(req, res) {
       content: message
     });
 
-    const relevantMemories = await sql`
-      WITH search_terms AS (
-        SELECT DISTINCT LOWER(term) AS term
-        FROM unnest(
-          regexp_split_to_array(
-            ${message},
-            '[^[:alnum:]]+'
-          )
-        ) AS term
-        WHERE char_length(term) >= 3
-      )
-      SELECT category, content, importance
-      FROM nori_memories
-      WHERE EXISTS (
-        SELECT 1
-        FROM search_terms
-        WHERE
-          LOWER(nori_memories.content)
-            LIKE '%' || search_terms.term || '%'
-          OR
-          LOWER(nori_memories.category)
-            LIKE '%' || search_terms.term || '%'
-      )
-      ORDER BY importance DESC, updated_at DESC
-      LIMIT 20
-    `;
+    // TELJES EMLÉKLISTA KÉRÉSÉNEK FELISMERÉSE
+    const wantsAllMemories = asksForAllMemories(message);
 
-    const memories = relevantMemories.length > 0
-      ? relevantMemories
-      : await sql`
-          SELECT category, content, importance
-          FROM nori_memories
-          ORDER BY importance DESC, updated_at DESC
-          LIMIT 10
-        `;
+    let memories;
+
+    if (wantsAllMemories) {
+      // ILYENKOR AZ ÖSSZES EMLÉKET LEKÉRJÜK
+      memories = await sql`
+        SELECT category, content, importance
+        FROM nori_memories
+        ORDER BY importance DESC, updated_at DESC
+      `;
+    } else {
+      // EGYÉBKÉNT MARAD A KAPCSOLÓDÓ EMLÉKEK KERESÉSE
+      const relevantMemories = await sql`
+        WITH search_terms AS (
+          SELECT DISTINCT LOWER(term) AS term
+          FROM unnest(
+            regexp_split_to_array(
+              ${message},
+              '[^[:alnum:]]+'
+            )
+          ) AS term
+          WHERE char_length(term) >= 3
+        )
+        SELECT category, content, importance
+        FROM nori_memories
+        WHERE EXISTS (
+          SELECT 1
+          FROM search_terms
+          WHERE
+            LOWER(nori_memories.content)
+              LIKE '%' || search_terms.term || '%'
+            OR
+            LOWER(nori_memories.category)
+              LIKE '%' || search_terms.term || '%'
+        )
+        ORDER BY importance DESC, updated_at DESC
+        LIMIT 20
+      `;
+
+      memories = relevantMemories.length > 0
+        ? relevantMemories
+        : await sql`
+            SELECT category, content, importance
+            FROM nori_memories
+            ORDER BY importance DESC, updated_at DESC
+            LIMIT 10
+          `;
+    }
 
     const memoryText = memories.length
-      ? memories.map(item =>
-          `- [${item.category}] ${item.content}`
+      ? memories.map((item, index) =>
+          `${index + 1}. [${item.category}] ${item.content}`
         ).join("\n")
       : "Jelenleg még nincsenek elmentett emlékek.";
 
@@ -211,7 +256,7 @@ BESZÉLGETÉSI STÍLUS:
 - Magyarul válaszolsz, hacsak más nyelvet nem kérnek.
 
 HOSSZÚ TÁVÚ MEMÓRIA:
-Az alábbi információk a beszélgetéshez kiválasztott
+Az alábbi információk a tartós memóriádban elmentett
 korábbi emlékek.
 
 Vedd figyelembe őket, ha kapcsolódnak a kérdéshez.
@@ -221,6 +266,21 @@ vagy a beszélgetési előzményekben.
 
 ELÉRHETŐ EMLÉKEK:
 ${memoryText}
+
+MEMÓRIAFELSOROLÁSI SZABÁLY:
+${wantsAllMemories
+  ? `A felhasználó most kifejezetten az összes róla
+elmentett emléket kérdezi.
+Sorold fel az ELÉRHETŐ EMLÉKEK részben szereplő
+összes emléket, hiánytalanul, egyetlen válaszban.
+Ne hagyj ki egyetlen elemet sem.
+Ne válogass közülük fontosság vagy téma alapján.
+Ne egészítsd ki a listát korábbi beszélgetésből
+származó vagy kitalált információval.
+Ha nincs egyetlen elmentett emlék sem, mondd ezt el.`
+  : `A felhasználó nem kérte az összes emlék felsorolását.
+Csak az aktuális kérdéshez kapcsolódó emlékeket használd.
+Ne sorold fel automatikusan az összes emléket.`}
 
 FONTOS:
 - Ne találj ki személyes információkat.
@@ -250,7 +310,7 @@ FONTOS:
 
     // EMLÉKEK FELISMERÉSE ÉS FRISSÍTÉSE
     try {
-      // A meglévő emlékek teljes listájának lekérése
+      // A MEGLÉVŐ EMLÉKEK TELJES LISTÁJÁNAK LEKÉRÉSE
       const existingMemories = await sql`
         SELECT category, content, importance
         FROM nori_memories
@@ -380,7 +440,7 @@ egy meglévő emlék teljes szövegével.
         ? parsed.memories.slice(0, 5)
         : [];
 
-      // Meglévő emlékek frissítése
+      // MEGLÉVŐ EMLÉKEK FRISSÍTÉSE
       for (const update of updates) {
         if (
           !update ||
@@ -405,7 +465,7 @@ egy meglévő emlék teljes szövegével.
           Math.min(5, Number(update.importance) || 3)
         );
 
-        // Csak pontosan egyező régi emléket frissítünk.
+        // CSAK PONTOSAN EGYEZŐ RÉGI EMLÉKET FRISSÍTÜNK
         await sql`
           UPDATE nori_memories
           SET
@@ -417,7 +477,7 @@ egy meglévő emlék teljes szövegével.
         `;
       }
 
-      // Új emlékek mentése
+      // ÚJ EMLÉKEK MENTÉSE
       for (const memory of newMemories) {
         if (
           !memory ||
@@ -455,7 +515,10 @@ egy meglévő emlék teljes szövegével.
       }
 
     } catch (memoryError) {
-      console.error("Memóriafelismerési vagy frissítési hiba:", memoryError);
+      console.error(
+        "Memóriafelismerési vagy frissítési hiba:",
+        memoryError
+      );
     }
 
     return res.status(200).json({
