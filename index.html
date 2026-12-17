@@ -208,10 +208,17 @@ form.addEventListener("submit", async function(event) {
       headers: {
         "Content-Type": "application/json"
       },
-      body: JSON.stringify({ message })
+   body: JSON.stringify({
+  message,
+  conversationId: localStorage.getItem("nori_conversation_id")
+})
     });
 
     const data = await response.json();
+
+    if (data.conversationId) {
+      localStorage.setItem("nori_conversation_id", data.conversationId);
+    }
 
     if (!response.ok) {
       throw new Error(data.error || "Hiba történt.");
