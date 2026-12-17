@@ -36,7 +36,6 @@ async function callOpenAI(apiKey, body) {
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
 
-  // BEJELENTKEZÉS ELLENŐRZÉSE
   if (!isAuthenticated(req)) {
     return res.status(401).json({
       error: "A hozzáféréshez be kell jelentkezni."
@@ -45,7 +44,6 @@ export default async function handler(req, res) {
 
   const databaseUrl = process.env.DATABASE_URL;
 
-  // BESZÉLGETÉSI ELŐZMÉNYEK BETÖLTÉSE
   if (req.method === "GET") {
     try {
       const conversationId = req.query.conversationId;
@@ -86,7 +84,6 @@ export default async function handler(req, res) {
     }
   }
 
-  // ÚJ ÜZENET FELDOLGOZÁSA
   if (req.method !== "POST") {
     return res.status(405).json({
       error: "Nem támogatott kérés."
@@ -131,7 +128,6 @@ export default async function handler(req, res) {
 
     const sql = neon(databaseUrl);
 
-    // KORÁBBI BESZÉLGETÉS BETÖLTÉSE
     const previousMessages = await sql`
       SELECT role, content
       FROM nori_messages
@@ -150,7 +146,6 @@ export default async function handler(req, res) {
       content: message
     });
 
-    // KAPCSOLÓDÓ EMLÉKEK KERESÉSE
     const relevantMemories = await sql`
       WITH search_terms AS (
         SELECT DISTINCT LOWER(term) AS term
@@ -178,7 +173,6 @@ export default async function handler(req, res) {
       LIMIT 20
     `;
 
-    // HA NINCS TALÁLAT, A LEGFONTOSABBAKAT TÖLTJÜK BE
     const memories = relevantMemories.length > 0
       ? relevantMemories
       : await sql`
@@ -194,7 +188,6 @@ export default async function handler(req, res) {
         ).join("\n")
       : "Jelenleg még nincsenek elmentett emlékek.";
 
-    // NÓRI SZEMÉLYISÉGE ÉS UTASÍTÁSAI
     const instructions = `
 Te Nóra vagy, akit Nórinak is hívnak.
 
@@ -235,7 +228,6 @@ FONTOS:
 - A kényes személyes adatokat kezeld különös óvatossággal.
 `;
 
-    // NÓRI VÁLASZA
     const reply = await callOpenAI(apiKey, {
       model: MODEL,
       instructions,
@@ -248,7 +240,6 @@ FONTOS:
       });
     }
 
-    // BESZÉLGETÉS MENTÉSE
     await sql`
       INSERT INTO nori_messages
         (conversation_id, role, content)
@@ -257,27 +248,54 @@ FONTOS:
         (${currentConversationId}, 'assistant', ${reply})
     `;
 
-    // FONTOS, TARTÓS EMLÉKEK FELISMERÉSE
+    // BIZTOS, HOSSZÚ TÁVON HASZNOS EMLÉKEK FELISMERÉSE
     try {
       const memoryResult = await callOpenAI(apiKey, {
         model: MODEL,
         instructions: `
-Feladatod a beszélgetésből tartósan hasznos,
-nem érzékeny személyes emlékek felismerése.
+Te Nóri tartós memóriafelismerő rendszere vagy.
 
-Csak olyan információt válassz ki, amely későbbi
-beszélgetésekben is hasznos lehet.
+A FELADATOD:
+A felhasználó mostani üzenetéből válaszd ki azokat
+az információkat, amelyek biztosan igazak, egyértelműen
+a felhasználóról szólnak, és későbbi beszélgetésekben
+is hasznosak lehetnek.
 
-Ne ments:
-- jelszót, API-kulcsot vagy hozzáférési adatot;
-- banki vagy azonosító adatot;
-- egészségügyi, vallási, politikai vagy más
-  különösen érzékeny személyes információt;
-- más személy bizalmas adatait;
-- egyszeri, jelentéktelen vagy bizonytalan részletet.
+MIT MENTHETSZ EL:
+- A felhasználó egyértelműen közölt kedvenceit
+  és tartós személyes preferenciáit.
+- Hosszabb távú érdeklődési köreit.
+- Hosszabb távú céljait és saját projektjeit.
+- Olyan stabil körülményeket, amelyek később
+  segíthetnek személyre szabni a válaszokat.
 
-Ne találj ki semmit.
-Ha nincs mentésre érdemes információ, adj üres listát.
+SZIGORÚ SZABÁLYOK:
+1. Elsősorban és kizárólag a user_message tartalmából
+   dolgozz. Az assistant_reply nem bizonyíték.
+2. Csak akkor ments, ha a felhasználó saját magáról
+   egyértelműen állít valamit.
+3. Ne következtess és ne találgass.
+4. Ne ments kérdést, feltételezést, hipotézist,
+   viccet, szerepjátékot vagy példaként említett adatot.
+5. Ne ments egyszeri eseményt, pillanatnyi hangulatot,
+   átmeneti tervet vagy jelentéktelen részletet.
+6. Ha nem egyértelmű, hogy az információ tartós,
+   inkább ne mentsd el.
+7. Ne ments jelszót, API-kulcsot, hozzáférési adatot,
+   banki adatot vagy személyazonosító adatot.
+8. Ne ments egészségügyi, vallási, politikai,
+   szexuális vagy más különösen érzékeny adatot.
+9. Ne ments más személyek bizalmas adatait.
+10. Ne fogalmazz át bizonytalan információt biztos tényként.
+11. Ha nincs megfelelő emlék, a memories lista legyen üres.
+
+PÉLDÁK:
+- „A kedvenc színem a kék.” -> menthető.
+- „Szeretem az őszt.” -> menthető, ha egyértelmű
+  személyes preferenciaként hangzik el.
+- „Lehet, hogy jövőre költözöm.” -> nem menthető.
+- „Mi lenne, ha kutyát vennék?” -> nem menthető.
+- „Ma fáradt vagyok.” -> nem menthető.
 
 Kizárólag érvényes JSON-t adj vissza,
 más szöveg és Markdown nélkül, ebben a formában:
@@ -285,8 +303,8 @@ más szöveg és Markdown nélkül, ebben a formában:
 {
   "memories": [
     {
-      "category": "general",
-      "content": "A tartósan hasznos információ.",
+      "category": "preferences",
+      "content": "A felhasználó kedvenc színe a kék.",
       "importance": 3
     }
   ]
@@ -302,7 +320,6 @@ A category rövid kategórianév legyen.
         })
       });
 
-      // A JSON VÁLASZ FELDOLGOZÁSA
       const cleaned = memoryResult
         .replace(/^```json\s*/i, "")
         .replace(/^```\s*/i, "")
@@ -315,7 +332,6 @@ A category rövid kategórianév legyen.
         ? parsed.memories.slice(0, 5)
         : [];
 
-      // EMLÉKEK MENTÉSE
       for (const memory of newMemories) {
         if (
           !memory ||
