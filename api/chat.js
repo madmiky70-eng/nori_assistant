@@ -248,75 +248,119 @@ FONTOS:
         (${currentConversationId}, 'assistant', ${reply})
     `;
 
-    // BIZTOS, HOSSZÚ TÁVON HASZNOS EMLÉKEK FELISMERÉSE
+    // EMLÉKEK FELISMERÉSE ÉS FRISSÍTÉSE
     try {
+      // A meglévő emlékek teljes listájának lekérése
+      const existingMemories = await sql`
+        SELECT category, content, importance
+        FROM nori_memories
+        ORDER BY updated_at DESC
+        LIMIT 100
+      `;
+
+      const existingMemoryText = existingMemories.length
+        ? existingMemories.map(item =>
+            `- [${item.category}] ${item.content}`
+          ).join("\n")
+        : "Még nincs elmentett emlék.";
+
       const memoryResult = await callOpenAI(apiKey, {
         model: MODEL,
         instructions: `
-Te Nóri tartós memóriafelismerő rendszere vagy.
+Te Nóri tartós memóriafelismerő és memóriafrissítő rendszere vagy.
 
 A FELADATOD:
-A felhasználó mostani üzenetéből válaszd ki azokat
-az információkat, amelyek biztosan igazak, egyértelműen
-a felhasználóról szólnak, és későbbi beszélgetésekben
-is hasznosak lehetnek.
+A felhasználó mostani üzenetéből állapítsd meg,
+hogy van-e új, tartósan hasznos információ,
+vagy egy korábban elmentett emlék megváltozott.
 
-MIT MENTHETSZ EL:
-- A felhasználó egyértelműen közölt kedvenceit
-  és tartós személyes preferenciáit.
-- Hosszabb távú érdeklődési köreit.
-- Hosszabb távú céljait és saját projektjeit.
-- Olyan stabil körülményeket, amelyek később
-  segíthetnek személyre szabni a válaszokat.
+A FELHASZNÁLÓ MOSTANI ÜZENETE AZ ELSŐDLEGES BIZONYÍTÉK.
+Az asszisztens válasza nem bizonyíték.
 
-SZIGORÚ SZABÁLYOK:
-1. Elsősorban és kizárólag a user_message tartalmából
-   dolgozz. Az assistant_reply nem bizonyíték.
-2. Csak akkor ments, ha a felhasználó saját magáról
-   egyértelműen állít valamit.
-3. Ne következtess és ne találgass.
-4. Ne ments kérdést, feltételezést, hipotézist,
-   viccet, szerepjátékot vagy példaként említett adatot.
-5. Ne ments egyszeri eseményt, pillanatnyi hangulatot,
-   átmeneti tervet vagy jelentéktelen részletet.
-6. Ha nem egyértelmű, hogy az információ tartós,
-   inkább ne mentsd el.
-7. Ne ments jelszót, API-kulcsot, hozzáférési adatot,
-   banki adatot vagy személyazonosító adatot.
-8. Ne ments egészségügyi, vallási, politikai,
-   szexuális vagy más különösen érzékeny adatot.
-9. Ne ments más személyek bizalmas adatait.
-10. Ne fogalmazz át bizonytalan információt biztos tényként.
-11. Ha nincs megfelelő emlék, a memories lista legyen üres.
+MEGLÉVŐ EMLÉKEK:
+${existingMemoryText}
+
+ÚJ EMLÉK MENTÉSE:
+- Csak egyértelmű, tartós személyes információt ments.
+- Menthetők a kedvencek, tartós preferenciák,
+  hosszabb távú érdeklődési körök és saját projektek.
+- Csak a felhasználó saját magáról szóló kijelentéseit mentsd.
+- Ne következtess és ne találgass.
+
+RÉGI EMLÉK FRISSÍTÉSE:
+- Ha a felhasználó egyértelműen közli, hogy egy korábbi
+  preferenciája vagy ténye megváltozott, frissítsd a régit.
+- A régi emlék pontos szövegét használd az old_content mezőben.
+- Csak akkor frissíts, ha a régi emlék valóban ugyanarról
+  a tulajdonságról vagy preferenciáról szól.
+- Ne frissíts más, csak hasonló témájú emléket.
+- Ne hozz létre új emléket, ha ugyanazt az információt
+  egy meglévő emlék frissítésével lehet kezelni.
+- Ha nem egyértelmű, hogy a felhasználó változtatni akar,
+  ne frissíts semmit.
+- A régi emlékeket ne töröld.
 
 PÉLDÁK:
-- „A kedvenc színem a kék.” -> menthető.
-- „Szeretem az őszt.” -> menthető, ha egyértelmű
-  személyes preferenciaként hangzik el.
-- „Lehet, hogy jövőre költözöm.” -> nem menthető.
-- „Mi lenne, ha kutyát vennék?” -> nem menthető.
-- „Ma fáradt vagyok.” -> nem menthető.
+- Régi: „A felhasználó kedvenc étele a töltött káposzta.”
+  Új üzenet: „Már a húsleves a kedvenc ételem.”
+  -> A régi emlék frissítése húslevesre.
 
+- Régi: „A felhasználó kedvenc színe a kék.”
+  Új üzenet: „Már nem a kék a kedvenc színem, hanem a zöld.”
+  -> A régi emlék frissítése zöldre.
+
+- Régi: „A felhasználó kedvenc színe a kék.”
+  Új üzenet: „Szeretem a zöld színt is.”
+  -> Nem frissítés. Ez nem jelenti azt,
+     hogy megváltozott a kedvenc színe.
+
+- „Lehet, hogy jövőre elköltözöm.”
+  -> Nem menthető.
+
+- „Ma fáradt vagyok.”
+  -> Nem menthető.
+
+TILTOTT ADATOK:
+- Ne ments jelszót, API-kulcsot, hozzáférési adatot,
+  banki adatot vagy személyazonosító adatot.
+- Ne ments egészségügyi, vallási, politikai,
+  szexuális vagy más különösen érzékeny adatot.
+- Ne ments más személyek bizalmas adatait.
+- Ne ments kérdést, feltételezést, viccet,
+  szerepjátékot vagy példaként említett adatot.
+
+KIMENET:
 Kizárólag érvényes JSON-t adj vissza,
-más szöveg és Markdown nélkül, ebben a formában:
+más szöveg és Markdown nélkül, pontosan ebben a formában:
 
 {
   "memories": [
     {
       "category": "preferences",
-      "content": "A felhasználó kedvenc színe a kék.",
+      "content": "A felhasználó kedvenc étele a húsleves.",
+      "importance": 3
+    }
+  ],
+  "updates": [
+    {
+      "old_content": "A felhasználó kedvenc étele a töltött káposzta.",
+      "category": "preferences",
+      "content": "A felhasználó kedvenc étele a húsleves.",
       "importance": 3
     }
   ]
 }
 
-Legfeljebb 5 emléket adj vissza.
+Ha nincs új emlék vagy frissítés, az adott lista legyen üres.
+
+Legfeljebb 5 új emléket és 5 frissítést adj vissza.
 Az importance értéke 1 és 5 közötti egész szám legyen.
-A category rövid kategórianév legyen.
+Az old_content mezőnek pontosan egyeznie kell
+egy meglévő emlék teljes szövegével.
 `,
         input: JSON.stringify({
           user_message: message,
-          assistant_reply: reply
+          existing_memories: existingMemories
         })
       });
 
@@ -328,10 +372,52 @@ A category rövid kategórianév legyen.
 
       const parsed = JSON.parse(cleaned);
 
+      const updates = Array.isArray(parsed.updates)
+        ? parsed.updates.slice(0, 5)
+        : [];
+
       const newMemories = Array.isArray(parsed.memories)
         ? parsed.memories.slice(0, 5)
         : [];
 
+      // Meglévő emlékek frissítése
+      for (const update of updates) {
+        if (
+          !update ||
+          typeof update.old_content !== "string" ||
+          typeof update.content !== "string" ||
+          !update.old_content.trim() ||
+          !update.content.trim()
+        ) {
+          continue;
+        }
+
+        const oldContent = update.old_content.trim();
+        const content = update.content.trim().slice(0, 1000);
+
+        const category =
+          typeof update.category === "string"
+            ? update.category.slice(0, 50)
+            : "general";
+
+        const importance = Math.max(
+          1,
+          Math.min(5, Number(update.importance) || 3)
+        );
+
+        // Csak pontosan egyező régi emléket frissítünk.
+        await sql`
+          UPDATE nori_memories
+          SET
+            category = ${category},
+            content = ${content},
+            importance = ${importance},
+            updated_at = NOW()
+          WHERE LOWER(content) = LOWER(${oldContent})
+        `;
+      }
+
+      // Új emlékek mentése
       for (const memory of newMemories) {
         if (
           !memory ||
@@ -369,7 +455,7 @@ A category rövid kategórianév legyen.
       }
 
     } catch (memoryError) {
-      console.error("Memóriamentési hiba:", memoryError);
+      console.error("Memóriafelismerési vagy frissítési hiba:", memoryError);
     }
 
     return res.status(200).json({
