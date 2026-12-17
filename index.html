@@ -80,6 +80,14 @@ h2 { text-align: center; }
   max-width: 95%;
 }
 
+#newChatButton {
+  display: block;
+  margin: 18px 0 0 auto;
+  background: #607d8b;
+  font-size: 14px;
+  padding: 10px 14px;
+}
+
 .input-area {
   display: flex;
   gap: 8px;
@@ -147,6 +155,10 @@ footer {
       Írj nyugodtan, figyelek. ❤️💙
     </div>
 
+    <button id="newChatButton" type="button">
+      ＋ Új beszélgetés
+    </button>
+
     <div id="chat"></div>
 
     <form class="input-area" id="chatForm">
@@ -175,6 +187,7 @@ const input = document.getElementById("messageInput");
 const button = document.getElementById("sendButton");
 const chat = document.getElementById("chat");
 const statusText = document.getElementById("status");
+const newChatButton = document.getElementById("newChatButton");
 
 function addMessage(text, type) {
   const item = document.createElement("div");
@@ -231,6 +244,17 @@ async function loadHistory() {
   }
 }
 
+// ÚJ BESZÉLGETÉS INDÍTÁSA
+newChatButton.addEventListener("click", function() {
+  localStorage.removeItem("nori_conversation_id");
+
+  chat.innerHTML = "";
+  input.value = "";
+  statusText.textContent = "Új beszélgetés indult. 😊";
+
+  input.focus();
+});
+
 // Oldal megnyitásakor előzmények betöltése
 loadHistory();
 
@@ -246,6 +270,7 @@ form.addEventListener("submit", async function(event) {
   input.value = "";
   input.disabled = true;
   button.disabled = true;
+  newChatButton.disabled = true;
   statusText.textContent = "Nóri gondolkodik...";
 
   try {
@@ -291,6 +316,7 @@ form.addEventListener("submit", async function(event) {
   } finally {
     input.disabled = false;
     button.disabled = false;
+    newChatButton.disabled = false;
     input.focus();
   }
 });
