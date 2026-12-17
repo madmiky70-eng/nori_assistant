@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="hu">
 <head>
@@ -182,13 +181,60 @@ function addMessage(text, type) {
   item.className = "chat-message " + type;
   item.textContent = text;
   chat.appendChild(item);
+
   item.scrollIntoView({
     behavior: "smooth",
     block: "nearest"
   });
+
   return item;
 }
 
+// KORÁBBI BESZÉLGETÉS BETÖLTÉSE
+async function loadHistory() {
+  const conversationId = localStorage.getItem("nori_conversation_id");
+
+  if (!conversationId) return;
+
+  try {
+    statusText.textContent = "Korábbi beszélgetés betöltése...";
+
+    const response = await fetch(
+      "/api/chat?conversationId=" + encodeURIComponent(conversationId)
+    );
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(
+        data.error || "Nem sikerült betölteni az előzményeket."
+      );
+    }
+
+    if (data.messages) {
+      data.messages.forEach(message => {
+        addMessage(
+          message.content,
+          message.role === "user"
+            ? "user-message"
+            : "nori-message"
+        );
+      });
+    }
+
+    statusText.textContent = "";
+
+  } catch (error) {
+    console.error("Előzmények betöltési hiba:", error);
+    statusText.textContent =
+      "A korábbi beszélgetést most nem sikerült betölteni.";
+  }
+}
+
+// Oldal megnyitásakor előzmények betöltése
+loadHistory();
+
+// ÚJ ÜZENET KÜLDÉSE
 form.addEventListener("submit", async function(event) {
   event.preventDefault();
 
@@ -208,16 +254,19 @@ form.addEventListener("submit", async function(event) {
       headers: {
         "Content-Type": "application/json"
       },
-   body: JSON.stringify({
-  message,
-  conversationId: localStorage.getItem("nori_conversation_id")
-})
+      body: JSON.stringify({
+        message,
+        conversationId: localStorage.getItem("nori_conversation_id")
+      })
     });
 
     const data = await response.json();
 
     if (data.conversationId) {
-      localStorage.setItem("nori_conversation_id", data.conversationId);
+      localStorage.setItem(
+        "nori_conversation_id",
+        data.conversationId
+      );
     }
 
     if (!response.ok) {
@@ -236,7 +285,9 @@ form.addEventListener("submit", async function(event) {
       "Most nem sikerült válaszolnom: " + error.message,
       "nori-message"
     );
+
     statusText.textContent = "Próbáld meg újra!";
+
   } finally {
     input.disabled = false;
     button.disabled = false;
