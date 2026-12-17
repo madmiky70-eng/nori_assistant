@@ -1,5 +1,6 @@
 import { neon } from "@neondatabase/serverless";
 import { randomUUID } from "node:crypto";
+import { isAuthenticated } from "./auth.js";
 
 const MODEL = "gpt-6-luna";
 
@@ -33,6 +34,15 @@ async function callOpenAI(apiKey, body) {
 }
 
 export default async function handler(req, res) {
+  res.setHeader("Cache-Control", "no-store");
+
+  // BEJELENTKEZÉS ELLENŐRZÉSE
+  if (!isAuthenticated(req)) {
+    return res.status(401).json({
+      error: "A hozzáféréshez be kell jelentkezni."
+    });
+  }
+
   const databaseUrl = process.env.DATABASE_URL;
 
   // BESZÉLGETÉSI ELŐZMÉNYEK BETÖLTÉSE
@@ -40,9 +50,13 @@ export default async function handler(req, res) {
     try {
       const conversationId = req.query.conversationId;
 
-      if (!conversationId) {
+      if (
+        typeof conversationId !== "string" ||
+        !conversationId ||
+        conversationId.length > 100
+      ) {
         return res.status(400).json({
-          error: "Hiányzik a beszélgetésazonosító."
+          error: "Érvénytelen beszélgetésazonosító."
         });
       }
 
@@ -180,7 +194,7 @@ export default async function handler(req, res) {
         ).join("\n")
       : "Jelenleg még nincsenek elmentett emlékek.";
 
-    // NÓRI VÁLASZA
+    // NÓRI SZEMÉLYISÉGE ÉS UTASÍTÁSAI
     const instructions = `
 Te Nóra vagy, akit Nórinak is hívnak.
 
@@ -221,6 +235,7 @@ FONTOS:
 - A kényes személyes adatokat kezeld különös óvatossággal.
 `;
 
+    // NÓRI VÁLASZA
     const reply = await callOpenAI(apiKey, {
       model: MODEL,
       instructions,
@@ -295,6 +310,7 @@ A category rövid kategórianév legyen.
         .trim();
 
       const parsed = JSON.parse(cleaned);
+
       const newMemories = Array.isArray(parsed.memories)
         ? parsed.memories.slice(0, 5)
         : [];
