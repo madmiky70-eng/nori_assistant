@@ -1,4 +1,3 @@
-
 import { neon } from "@neondatabase/serverless";
 import { randomUUID } from "node:crypto";
 
@@ -118,7 +117,7 @@ export default async function handler(req, res) {
 
     const sql = neon(databaseUrl);
 
-    // KORÁBBI BESZÉLGETÉSEK
+    // KORÁBBI BESZÉLGETÉS BETÖLTÉSE
     const previousMessages = await sql`
       SELECT role, content
       FROM nori_messages
@@ -137,13 +136,43 @@ export default async function handler(req, res) {
       content: message
     });
 
-    // HOSSZÚ TÁVÚ EMLÉKEK BETÖLTÉSE
-    const memories = await sql`
+    // KAPCSOLÓDÓ EMLÉKEK KERESÉSE
+    const relevantMemories = await sql`
+      WITH search_terms AS (
+        SELECT DISTINCT LOWER(term) AS term
+        FROM unnest(
+          regexp_split_to_array(
+            ${message},
+            '[^[:alnum:]]+'
+          )
+        ) AS term
+        WHERE char_length(term) >= 3
+      )
       SELECT category, content, importance
       FROM nori_memories
+      WHERE EXISTS (
+        SELECT 1
+        FROM search_terms
+        WHERE
+          LOWER(nori_memories.content)
+            LIKE '%' || search_terms.term || '%'
+          OR
+          LOWER(nori_memories.category)
+            LIKE '%' || search_terms.term || '%'
+      )
       ORDER BY importance DESC, updated_at DESC
-      LIMIT 30
+      LIMIT 20
     `;
+
+    // HA NINCS TALÁLAT, A LEGFONTOSABBAKAT TÖLTJÜK BE
+    const memories = relevantMemories.length > 0
+      ? relevantMemories
+      : await sql`
+          SELECT category, content, importance
+          FROM nori_memories
+          ORDER BY importance DESC, updated_at DESC
+          LIMIT 10
+        `;
 
     const memoryText = memories.length
       ? memories.map(item =>
@@ -175,12 +204,15 @@ BESZÉLGETÉSI STÍLUS:
 - Magyarul válaszolsz, hacsak más nyelvet nem kérnek.
 
 HOSSZÚ TÁVÚ MEMÓRIA:
-Az alábbi információk korábban elmentett emlékek.
-Vedd figyelembe őket, ha kapcsolódnak a beszélgetéshez.
+Az alábbi információk a beszélgetéshez kiválasztott
+korábbi emlékek.
+
+Vedd figyelembe őket, ha kapcsolódnak a kérdéshez.
+Ne erőltesd bele a válaszba az oda nem illő emlékeket.
 Ne állítsd, hogy emlékszel valamire, ha az nincs itt
 vagy a beszélgetési előzményekben.
 
-ELMENTETT EMLÉKEK:
+ELÉRHETŐ EMLÉKEK:
 ${memoryText}
 
 FONTOS:
@@ -305,7 +337,6 @@ A category rövid kategórianév legyen.
       }
 
     } catch (memoryError) {
-      // A memória hibája nem akadályozhatja a beszélgetést.
       console.error("Memóriamentési hiba:", memoryError);
     }
 
