@@ -53,6 +53,21 @@ h2 { text-align: center; }
   line-height: 1.5;
 }
 
+.top-buttons {
+  display: flex;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+.top-buttons button {
+  flex: 1;
+  font-size: 14px;
+  padding: 11px 8px;
+}
+
+#newChatButton { background: #607d8b; }
+#memoryButton { background: #234b65; }
+
 #chat {
   display: flex;
   flex-direction: column;
@@ -80,28 +95,23 @@ h2 { text-align: center; }
   max-width: 95%;
 }
 
-#newChatButton {
-  display: block;
-  margin: 18px 0 0 auto;
-  background: #607d8b;
-  font-size: 14px;
-  padding: 10px 14px;
-}
-
 .input-area {
   display: flex;
   gap: 8px;
   margin-top: 20px;
 }
 
-input {
-  flex: 1;
+input, select, textarea {
+  width: 100%;
   min-width: 0;
-  padding: 14px;
+  padding: 12px;
   border: 1px solid #ccd6dd;
   border-radius: 12px;
   font-size: 16px;
+  font-family: Arial, sans-serif;
 }
+
+.input-area input { flex: 1; }
 
 button {
   background: #234b65;
@@ -118,12 +128,81 @@ button:disabled {
   cursor: not-allowed;
 }
 
-#status {
+#status, #memoryStatus {
   color: #758592;
   font-size: 13px;
   margin-top: 10px;
   min-height: 18px;
 }
+
+#memoryPanel {
+  display: none;
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid #dce4e9;
+}
+
+.memory-item {
+  background: #f0f5f8;
+  border-radius: 12px;
+  padding: 14px;
+  margin-top: 12px;
+}
+
+.memory-category {
+  color: #607d8b;
+  font-size: 12px;
+  margin-bottom: 8px;
+}
+
+.memory-content {
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  margin-bottom: 12px;
+}
+
+.memory-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.memory-actions button {
+  flex: 1;
+  padding: 9px;
+  font-size: 13px;
+}
+
+.edit-button { background: #607d8b; }
+.delete-button { background: #a34a4a; }
+
+#editPanel {
+  display: none;
+  background: #edf2f5;
+  border-radius: 12px;
+  padding: 15px;
+  margin-top: 15px;
+}
+
+#editPanel label {
+  display: block;
+  font-size: 13px;
+  margin: 10px 0 5px;
+}
+
+#editPanel textarea {
+  min-height: 85px;
+  resize: vertical;
+}
+
+.edit-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.edit-actions button { flex: 1; }
+
+#cancelEditButton { background: #607d8b; }
 
 footer {
   text-align: center;
@@ -155,9 +234,59 @@ footer {
       Írj nyugodtan, figyelek. ❤️💙
     </div>
 
-    <button id="newChatButton" type="button">
-      ＋ Új beszélgetés
-    </button>
+    <div class="top-buttons">
+      <button id="newChatButton" type="button">
+        ＋ Új beszélgetés
+      </button>
+
+      <button id="memoryButton" type="button">
+        🧠 Memóriám
+      </button>
+    </div>
+
+    <section id="memoryPanel">
+      <h2>🧠 Nóri emlékei</h2>
+
+      <p>
+        Itt láthatod és kezelheted az elmentett emlékeket.
+      </p>
+
+      <button id="refreshMemoriesButton" type="button">
+        ↻ Memóriák frissítése
+      </button>
+
+      <div id="memoryStatus"></div>
+      <div id="memoryList"></div>
+
+      <div id="editPanel">
+        <h3>Emlék szerkesztése</h3>
+
+        <label for="editCategory">Kategória</label>
+        <input id="editCategory" type="text" maxlength="50">
+
+        <label for="editContent">Emlék tartalma</label>
+        <textarea id="editContent" maxlength="1000"></textarea>
+
+        <label for="editImportance">Fontosság (1–5)</label>
+        <select id="editImportance">
+          <option value="1">1 – Alacsony</option>
+          <option value="2">2</option>
+          <option value="3">3 – Közepes</option>
+          <option value="4">4</option>
+          <option value="5">5 – Nagyon fontos</option>
+        </select>
+
+        <div class="edit-actions">
+          <button id="saveEditButton" type="button">
+            Mentés
+          </button>
+
+          <button id="cancelEditButton" type="button">
+            Mégse
+          </button>
+        </div>
+      </div>
+    </section>
 
     <div id="chat"></div>
 
@@ -187,8 +316,26 @@ const input = document.getElementById("messageInput");
 const button = document.getElementById("sendButton");
 const chat = document.getElementById("chat");
 const statusText = document.getElementById("status");
-const newChatButton = document.getElementById("newChatButton");
 
+const newChatButton = document.getElementById("newChatButton");
+const memoryButton = document.getElementById("memoryButton");
+const memoryPanel = document.getElementById("memoryPanel");
+const memoryList = document.getElementById("memoryList");
+const memoryStatus = document.getElementById("memoryStatus");
+
+const refreshMemoriesButton =
+  document.getElementById("refreshMemoriesButton");
+
+const editPanel = document.getElementById("editPanel");
+const editCategory = document.getElementById("editCategory");
+const editContent = document.getElementById("editContent");
+const editImportance = document.getElementById("editImportance");
+const saveEditButton = document.getElementById("saveEditButton");
+const cancelEditButton = document.getElementById("cancelEditButton");
+
+let editingMemoryId = null;
+
+// ÜZENET MEGJELENÍTÉSE
 function addMessage(text, type) {
   const item = document.createElement("div");
   item.className = "chat-message " + type;
@@ -219,9 +366,7 @@ async function loadHistory() {
     const data = await response.json();
 
     if (!response.ok) {
-      throw new Error(
-        data.error || "Nem sikerült betölteni az előzményeket."
-      );
+      throw new Error(data.error || "Nem sikerült betölteni az előzményeket.");
     }
 
     if (data.messages) {
@@ -244,18 +389,203 @@ async function loadHistory() {
   }
 }
 
-// ÚJ BESZÉLGETÉS INDÍTÁSA
+// ÚJ BESZÉLGETÉS
 newChatButton.addEventListener("click", function() {
   localStorage.removeItem("nori_conversation_id");
-
   chat.innerHTML = "";
   input.value = "";
   statusText.textContent = "Új beszélgetés indult. 😊";
-
   input.focus();
 });
 
-// Oldal megnyitásakor előzmények betöltése
+// MEMÓRIA PANEL MEGNYITÁSA
+memoryButton.addEventListener("click", async function() {
+  const isOpen = memoryPanel.style.display === "block";
+
+  memoryPanel.style.display = isOpen ? "none" : "block";
+
+  if (!isOpen) {
+    await loadMemories();
+  }
+});
+
+// MEMÓRIÁK BETÖLTÉSE
+async function loadMemories() {
+  memoryStatus.textContent = "Memóriák betöltése...";
+  memoryList.innerHTML = "";
+  editPanel.style.display = "none";
+
+  try {
+    const response = await fetch("/api/memories");
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.error || "Nem sikerült betölteni a memóriákat.");
+    }
+
+    const memories = data.memories || [];
+
+    if (memories.length === 0) {
+      memoryStatus.textContent = "Még nincs elmentett emlék.";
+      return;
+    }
+
+    memoryStatus.textContent =
+      memories.length + " elmentett emlék.";
+
+    memories.forEach(memory => {
+      const item = document.createElement("div");
+      item.className = "memory-item";
+
+      const category = document.createElement("div");
+      category.className = "memory-category";
+      category.textContent =
+        memory.category + " · Fontosság: " + memory.importance + "/5";
+
+      const content = document.createElement("div");
+      content.className = "memory-content";
+      content.textContent = memory.content;
+
+      const actions = document.createElement("div");
+      actions.className = "memory-actions";
+
+      const editButton = document.createElement("button");
+      editButton.className = "edit-button";
+      editButton.textContent = "Szerkesztés";
+      editButton.addEventListener("click", function() {
+        openEditor(memory);
+      });
+
+      const deleteButton = document.createElement("button");
+      deleteButton.className = "delete-button";
+      deleteButton.textContent = "Törlés";
+      deleteButton.addEventListener("click", function() {
+        deleteMemory(memory.id);
+      });
+
+      actions.appendChild(editButton);
+      actions.appendChild(deleteButton);
+
+      item.appendChild(category);
+      item.appendChild(content);
+      item.appendChild(actions);
+
+      memoryList.appendChild(item);
+    });
+
+  } catch (error) {
+    console.error("Memória betöltési hiba:", error);
+    memoryStatus.textContent = error.message;
+  }
+}
+
+// EMLÉK SZERKESZTÉSÉNEK MEGNYITÁSA
+function openEditor(memory) {
+  editingMemoryId = memory.id;
+
+  editCategory.value = memory.category || "general";
+  editContent.value = memory.content || "";
+  editImportance.value = String(memory.importance || 3);
+
+  editPanel.style.display = "block";
+  editPanel.scrollIntoView({
+    behavior: "smooth",
+    block: "nearest"
+  });
+}
+
+// SZERKESZTÉS MENTÉSE
+saveEditButton.addEventListener("click", async function() {
+  if (!editingMemoryId) return;
+
+  const content = editContent.value.trim();
+
+  if (!content) {
+    alert("Az emlék tartalma nem lehet üres.");
+    return;
+  }
+
+  saveEditButton.disabled = true;
+  memoryStatus.textContent = "Mentés...";
+
+  try {
+    const response = await fetch("/api/memories", {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        id: editingMemoryId,
+        category: editCategory.value.trim() || "general",
+        content,
+        importance: Number(editImportance.value)
+      })
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.error || "Nem sikerült menteni.");
+    }
+
+    editingMemoryId = null;
+    editPanel.style.display = "none";
+
+    await loadMemories();
+    memoryStatus.textContent = "Az emlék sikeresen módosult.";
+
+  } catch (error) {
+    memoryStatus.textContent = error.message;
+
+  } finally {
+    saveEditButton.disabled = false;
+  }
+});
+
+// SZERKESZTÉS MÉGSE
+cancelEditButton.addEventListener("click", function() {
+  editingMemoryId = null;
+  editPanel.style.display = "none";
+});
+
+// EMLÉK TÖRLÉSE
+async function deleteMemory(id) {
+  if (!confirm("Biztosan törlöd ezt az emléket?")) {
+    return;
+  }
+
+  memoryStatus.textContent = "Törlés...";
+
+  try {
+    const response = await fetch("/api/memories", {
+      method: "DELETE",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({ id })
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.error || "Nem sikerült törölni.");
+    }
+
+    editingMemoryId = null;
+    editPanel.style.display = "none";
+
+    await loadMemories();
+    memoryStatus.textContent = "Az emlék sikeresen törölve.";
+
+  } catch (error) {
+    memoryStatus.textContent = error.message;
+  }
+}
+
+// MEMÓRIÁK FRISSÍTÉSE
+refreshMemoriesButton.addEventListener("click", loadMemories);
+
+// OLDAL BETÖLTÉSE
 loadHistory();
 
 // ÚJ ÜZENET KÜLDÉSE
@@ -271,6 +601,8 @@ form.addEventListener("submit", async function(event) {
   input.disabled = true;
   button.disabled = true;
   newChatButton.disabled = true;
+  memoryButton.disabled = true;
+
   statusText.textContent = "Nóri gondolkodik...";
 
   try {
@@ -317,6 +649,7 @@ form.addEventListener("submit", async function(event) {
     input.disabled = false;
     button.disabled = false;
     newChatButton.disabled = false;
+    memoryButton.disabled = false;
     input.focus();
   }
 });
