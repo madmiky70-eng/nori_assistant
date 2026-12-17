@@ -1,4 +1,7 @@
 
+import { neon } from "@neondatabase/serverless";
+import { randomUUID } from "node:crypto";
+
 export default async function handler(req, res) {
   if (req.method !== "POST") {
     return res.status(405).json({
@@ -7,6 +10,7 @@ export default async function handler(req, res) {
   }
 
   const apiKey = process.env.OPENAI_API_KEY;
+  const databaseUrl = process.env.DATABASE_URL;
 
   if (!apiKey) {
     return res.status(500).json({
@@ -14,14 +18,53 @@ export default async function handler(req, res) {
     });
   }
 
+  if (!databaseUrl) {
+    return res.status(500).json({
+      error: "Az adatbázis-kapcsolat még nincs beállítva."
+    });
+  }
+
   try {
-    const { message } = req.body || {};
+    const { message, conversationId } = req.body || {};
 
     if (!message || typeof message !== "string") {
       return res.status(400).json({
         error: "Nem kaptam üzenetet."
       });
     }
+
+    if (message.length > 10000) {
+      return res.status(400).json({
+        error: "Az üzenet túl hosszú."
+      });
+    }
+
+    const currentConversationId =
+      typeof conversationId === "string" &&
+      conversationId.length > 0 &&
+      conversationId.length <= 100
+        ? conversationId
+        : randomUUID();
+
+    const sql = neon(databaseUrl);
+
+    const previousMessages = await sql`
+      SELECT role, content
+      FROM nori_messages
+      WHERE conversation_id = ${currentConversationId}
+      ORDER BY created_at DESC
+      LIMIT 20
+    `;
+
+    const history = previousMessages.reverse().map(item => ({
+      role: item.role,
+      content: item.content
+    }));
+
+    history.push({
+      role: "user",
+      content: message
+    });
 
     const response = await fetch(
       "https://api.openai.com/v1/responses",
@@ -64,7 +107,7 @@ FONTOS:
 A célod egy hosszú távon fejlődő, megbízható
 személyes társ és asszisztens kialakítása.
           `,
-          input: message
+          input: history
         })
       }
     );
@@ -93,11 +136,24 @@ személyes társ és asszisztens kialakítása.
       });
     }
 
-    return res.status(200).json({ reply });
+    await sql`
+      INSERT INTO nori_messages
+        (conversation_id, role, content)
+      VALUES
+        (${currentConversationId}, 'user', ${message}),
+        (${currentConversationId}, 'assistant', ${reply})
+    `;
+
+    return res.status(200).json({
+      reply,
+      conversationId: currentConversationId
+    });
 
   } catch (error) {
+    console.error("Nóri szerverhiba:", error);
+
     return res.status(500).json({
-      error: "Szerverhiba történt."
+      error: "Szerverhiba történt. Ellenőrizni kell a kapcsolatot."
     });
   }
 }
