@@ -3,14 +3,54 @@ import { neon } from "@neondatabase/serverless";
 import { randomUUID } from "node:crypto";
 
 export default async function handler(req, res) {
+
+  const databaseUrl = process.env.DATABASE_URL;
+
+  // BESZÉLGETÉSI ELŐZMÉNYEK BETÖLTÉSE
+  if (req.method === "GET") {
+    try {
+      const conversationId = req.query.conversationId;
+
+      if (!conversationId) {
+        return res.status(400).json({
+          error: "Hiányzik a beszélgetésazonosító."
+        });
+      }
+
+      if (!databaseUrl) {
+        return res.status(500).json({
+          error: "Az adatbázis-kapcsolat nincs beállítva."
+        });
+      }
+
+      const sql = neon(databaseUrl);
+
+      const messages = await sql`
+        SELECT role, content, created_at
+        FROM nori_messages
+        WHERE conversation_id = ${conversationId}
+        ORDER BY created_at ASC
+      `;
+
+      return res.status(200).json({ messages });
+
+    } catch (error) {
+      console.error("Előzmények betöltési hiba:", error);
+
+      return res.status(500).json({
+        error: "Nem sikerült betölteni az előzményeket."
+      });
+    }
+  }
+
+  // ÚJ ÜZENET FELDOLGOZÁSA
   if (req.method !== "POST") {
     return res.status(405).json({
-      error: "Csak POST kérés engedélyezett."
+      error: "Nem támogatott kérés."
     });
   }
 
   const apiKey = process.env.OPENAI_API_KEY;
-  const databaseUrl = process.env.DATABASE_URL;
 
   if (!apiKey) {
     return res.status(500).json({
